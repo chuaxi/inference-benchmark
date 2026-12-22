@@ -1,32 +1,60 @@
-from openai import OpenAI
+from dataclasses import dataclass
+import sys
 import time
 
-client = OpenAI(
-    base_url="http://localhost:8000/v1",
-    api_key="EMPTY",
-    max_retries=0,
-)
+from openai import OpenAI
 
-start_time = time.perf_counter()
+from .config import BenchmarkConfig
 
-response = client.chat.completions.create(
-    model="Qwen2.5-7B-Instruct",
-    messages=[
-        {
-            "role": "user",
-            "content": "Explain how GPU inference works in detail."
-        }
-    ],
-    temperature=0,
-    max_tokens=256,
-)
 
-end_time = time.perf_counter()
+@dataclass(frozen=True, slots=True)
+class SingleResult:
+    content: str
+    input_tokens: int
+    output_tokens: int
+    latency: float
 
-latency = end_time - start_time
 
-print(response.choices[0].message.content)
+def run(config: BenchmarkConfig | None = None) -> SingleResult:
+    config = config or BenchmarkConfig()
+    client = OpenAI(
+        base_url=config.base_url,
+        api_key=config.api_key,
+        max_retries=0,
+    )
 
-print(f"Input tokens: {response.usage.prompt_tokens}")
-print(f"Output tokens: {response.usage.completion_tokens}")
-print(f"End-to-end latency: {latency:.3f} seconds")
+    try:
+        start_time = time.perf_counter()
+
+        response = client.chat.completions.create(
+            model=config.model,
+            messages=config.messages(),
+            temperature=config.temperature,
+            max_tokens=config.max_tokens,
+        )
+
+        latency = time.perf_counter() - start_time
+    finally:
+        client.close()
+
+    content = response.choices[0].message.content or ""
+    input_tokens = response.usage.prompt_tokens
+    output_tokens = response.usage.completion_tokens
+
+    print(content)
+    print(f"Input tokens: {input_tokens}")
+    print(f"Output tokens: {output_tokens}")
+    print(f"End-to-end latency: {latency:.3f} seconds")
+
+    return SingleResult(
+        content=content,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        latency=latency,
+    )
+
+
+if __name__ == "__main__":
+    from .cli import main
+
+    main(["single", *sys.argv[1:]])
