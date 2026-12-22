@@ -1,28 +1,34 @@
-from openai import AsyncOpenAI
 import asyncio
+from dataclasses import dataclass
+import sys
 import time
 
-client = AsyncOpenAI(
-    base_url="http://localhost:8000/v1",
-    api_key="EMPTY",
-    max_retries=0,
-)
+from openai import AsyncOpenAI
+
+from .config import BenchmarkConfig
 
 
-async def send_request(request_id):
+@dataclass(frozen=True, slots=True)
+class ConcurrencyResult:
+    concurrency: int
+    total_tokens: int
+    total_time: float
+    throughput: float
+    cost_per_million: float
 
+
+async def _send_request(
+    client: AsyncOpenAI,
+    config: BenchmarkConfig,
+    request_id: int,
+) -> int:
     start_time = time.perf_counter()
 
     response = await client.chat.completions.create(
-        model="Qwen2.5-7B-Instruct",
-        messages=[
-            {
-                "role": "user",
-                "content": "Explain how GPU inference works in detail."
-            }
-        ],
-        temperature=0,
-        max_tokens=256,
+        model=config.model,
+        messages=config.messages(),
+        temperature=config.temperature,
+        max_tokens=config.max_tokens,
     )
 
     latency = time.perf_counter() - start_time
@@ -39,27 +45,37 @@ async def send_request(request_id):
     return output_tokens
 
 
-async def main():
+async def _run_async(
+    config: BenchmarkConfig,
+    concurrency: int,
+    price_per_hour: float,
+) -> ConcurrencyResult:
+    client = AsyncOpenAI(
+        base_url=config.base_url,
+        api_key=config.api_key,
+        max_retries=0,
+    )
 
-    concurrency = 4
+    try:
+        tasks = [
+            _send_request(client, config, i)
+            for i in range(1, concurrency + 1)
+        ]
 
-    tasks = [
-        send_request(i)
-        for i in range(1, concurrency + 1)
-    ]
+        start_time = time.perf_counter()
 
-    start_time = time.perf_counter()
+        results = await asyncio.gather(*tasks)
 
-    results = await asyncio.gather(*tasks)
-
-    total_time = time.perf_counter() - start_time
+        total_time = time.perf_counter() - start_time
+    finally:
+        await client.close()
 
     total_tokens = sum(results)
 
     throughput = total_tokens / total_time
 
     cost_per_million = (
-        0.60 * 1_000_000 / (throughput * 3600)
+        price_per_hour * 1_000_000 / (throughput * 3600)
     )
 
     print()
@@ -69,7 +85,30 @@ async def main():
     print(f"Throughput: {throughput:.2f} tokens/s")
     print(f"Cost per million: ${cost_per_million:.4f}")
 
-    await client.close()
+    return ConcurrencyResult(
+        concurrency=concurrency,
+        total_tokens=total_tokens,
+        total_time=total_time,
+        throughput=throughput,
+        cost_per_million=cost_per_million,
+    )
 
 
-asyncio.run(main())
+def run(
+    config: BenchmarkConfig | None = None,
+    concurrency: int = 4,
+    price_per_hour: float = 0.60,
+) -> ConcurrencyResult:
+    if concurrency < 1:
+        raise ValueError("concurrency must be at least 1")
+    if price_per_hour < 0:
+        raise ValueError("price_per_hour must not be negative")
+
+    config = config or BenchmarkConfig()
+    return asyncio.run(_run_async(config, concurrency, price_per_hour))
+
+
+if __name__ == "__main__":
+    from .cli import main
+
+    main(["concurrency", *sys.argv[1:]])
