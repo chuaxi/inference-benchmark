@@ -1,0 +1,19 @@
+[project]
+name = "inference-benchmark"
+version = "0.1.0"
+description = "model benchmark"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "matplotlib>=3.11.2",
+    "openai>=3.74.1",
+    "pandas>=3.1.2",
+]
+
+[project.scripts]
+bench = "inference_benchmark:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"

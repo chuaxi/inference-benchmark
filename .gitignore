@@ -1,0 +1,35 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets.json
+
+# Benchmark outputs
+results/
+logs/
+*.log
+
+# Model weights
+*.safetensors
+*.gguf
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
